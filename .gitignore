@@ -1,0 +1,61 @@
+# Python: bytecode e cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+ENV/
+
+# IDEs e editores
+.idea/
+.vscode/
+*.iml
+
+# Testes, cobertura e ferramentas de análise
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Distribuição e executáveis gerados
+build/
+dist/
+*.egg-info/
+*.exe
+
+# Configurações privadas e projetos locais
+.env
+.env.*
+!.env.example
+.mysql_study_v3.json
+*.pem
+*.key
+
+# Exportações pessoais (use estas pastas para arquivos não versionados)
+projetos_locais/
+exportacoes/
+backups/
+
+# Logs e arquivos temporários
+*.log
+*.tmp
+*.bak
+*.swp
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Pacotes compactados gerados para distribuição
+*.zip
+
+# IMPORTANTE: não ignorar *.sql, *.erd, *.graphml ou *.json globalmente.
+# Os exemplos acadêmicos em exemplos/ devem permanecer no repositório.
