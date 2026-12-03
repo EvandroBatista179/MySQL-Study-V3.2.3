@@ -59,3 +59,7 @@ Desktop.ini
 
 # IMPORTANTE: não ignorar *.sql, *.erd, *.graphml ou *.json globalmente.
 # Os exemplos acadêmicos em exemplos/ devem permanecer no repositório.
+
+# Histórico e dados locais da administração
+.mysql_study_auditoria/
+*.jsonl

@@ -4,7 +4,7 @@ from catalogo import COMANDOS
 from importador import carregar,join_sql
 from geradores import merge,literal,coluna,q
 class TestStudy(unittest.TestCase):
-    def test_catalogo(self): self.assertEqual(len(COMANDOS),43)
+    def test_catalogo(self): self.assertGreaterEqual(len(COMANDOS),100)
     def test_importacao(self):
         base=Path(__file__).parent/'exemplos'; m=None
         for n in ('loja_informatica_sql.sql','loja_informatica_erd.erd','loja_informatica_diagrama.graphml'):m=merge(m,carregar(base/n,'loja_informatica'))

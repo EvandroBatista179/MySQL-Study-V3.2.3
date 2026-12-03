@@ -1,0 +1,2 @@
+# Opcional: apenas para os modos conectados.
+mysql-connector-python

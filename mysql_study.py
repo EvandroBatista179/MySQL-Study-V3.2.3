@@ -5,15 +5,16 @@ from pathlib import Path
 from catalogo import COMANDOS
 from importador import carregar,join_sql
 from geradores import q,alvo,literal,tipo,coluna,merge
+from manutencao import proteger_update, preflight, pk_importada
 
 class App:
     def __init__(self,root):
-        self.root=root; root.title('MySQL Study V3 | Laboratório SQL'); root.geometry('1200x800'); root.minsize(900,650)
+        self.root=root; root.title('MySQL Study V3.2.3 | Laboratório SQL'); root.geometry('1200x800'); root.minsize(900,650)
         self.model=None; self.projects={}; self.path=Path.home()/'.mysql_study_v3.json'
         try: self.projects=json.loads(self.path.read_text(encoding='utf8'))
         except (OSError,ValueError): pass
         st=ttk.Style(); st.theme_use('clam'); st.configure('TButton',padding=7); st.configure('TNotebook.Tab',padding=(10,8)); st.configure('Accent.TButton',background='#167c68',foreground='white'); st.map('Accent.TButton',background=[('active','#116451')]); st.configure('Treeview',rowheight=26)
-        top=tk.Frame(root,bg='#101f34',padx=20,pady=12); top.pack(fill='x'); tk.Label(top,text='MySQL Study V3.0',bg='#101f34',fg='#50d5c5',font=('Segoe UI',22,'bold')).pack(anchor='w'); tk.Label(top,text='SENAC • UC2 | Ambiente de estudos SQL offline',bg='#101f34',fg='white').pack(anchor='w')
+        top=tk.Frame(root,bg='#101f34',padx=20,pady=12); top.pack(fill='x'); tk.Label(top,text='MySQL Study V3.2.3',bg='#101f34',fg='#50d5c5',font=('Segoe UI',22,'bold')).pack(anchor='w'); tk.Label(top,text='SENAC • UC2 | Estudos SQL • Administração opcional',bg='#101f34',fg='white').pack(anchor='w')
         self.status=tk.StringVar(value='Nenhum SQL será executado automaticamente.'); ttk.Label(root,textvariable=self.status,padding=8).pack(side='bottom',fill='x')
         bar=ttk.Frame(root,padding=8); bar.pack(fill='x'); self.button(bar,'Importar / combinar arquivos',self.importar); self.button(bar,'Salvar projeto',self.salvar); self.button(bar,'Abrir projeto',self.abrir); self.button(bar,'Novo contexto',self.novo)
         self.info=tk.StringVar(value='Modo manual'); ttk.Label(bar,textvariable=self.info).pack(side='left',padx=10)
@@ -22,7 +23,10 @@ class App:
             f=ttk.Frame(params); f.pack(side='left',fill='x',expand=True,padx=4); ttk.Label(f,text=name).pack(anchor='w'); c=ttk.Combobox(f,textvariable=var); c.pack(fill='x'); self.cb.append(c)
         self.cb[1].bind('<<ComboboxSelected>>',lambda e:self.campos()); self.tabela.trace_add('write',lambda *_:self.campos(False))
         self.nb=ttk.Notebook(root); self.nb.pack(fill='both',expand=True,padx=10,pady=5)
-        self.catalogo(); self.explorador(); self.der(); self.select_page(); self.ddl_page(); self.dml_page(); self.estudos()
+        self.catalogo(); self.explorador(); self.der(); self.select_page(); self.ddl_page(); self.dml_page(); self.maintenance_page(); self.estudos();
+        from administracao_gui import Painel
+        self.connected=Painel(self)
+        self.button(bar,'Abrir administração',lambda:self.nb.select(self.connected.p))
         for v in (self.banco,self.tabela,self.campo): v.trace_add('write',lambda *_:self.render_catalogo())
         self.render_catalogo()
     def button(self,p,t,fn): ttk.Button(p,text=t,command=fn).pack(side='left',padx=3)
@@ -30,18 +34,28 @@ class App:
     def guard(self,fn):
         try: return fn()
         except Exception as e: messagebox.showerror('MySQL Study',str(e),parent=self.root)
-    def output(self,p):
-        bar=ttk.Frame(p); bar.pack(side='bottom',fill='x',pady=5); txt=tk.Text(p,bg='#101f34',fg='#dcece9',font=('Consolas',12),height=8,wrap='word',padx=10,pady=10); txt.pack(fill='both',expand=True,pady=5); txt.configure(state='disabled'); txt.tag_config('kw',foreground='#72d9ff'); txt.tag_config('str',foreground='#f4cf82'); self.button(bar,'Clique para copiar o comando',lambda:self.copiar(txt)); self.button(bar,'Exportar SQL',lambda:self.exportar(txt)); return txt
+    def output(self,p,report_only=False):
+        bar=ttk.Frame(p); bar.pack(side='bottom',fill='x',pady=5)
+        txt=tk.Text(p,bg='#101f34',fg='#dcece9',font=('Consolas',12),height=8,wrap='word',padx=10,pady=10); txt.pack(fill='both',expand=True,pady=5); txt.configure(state='disabled'); txt.tag_config('kw',foreground='#72d9ff'); txt.tag_config('str',foreground='#f4cf82'); txt.report_only=report_only
+        if report_only:
+            ttk.Label(bar,text='Painel de diagnóstico — use a janela de manutenção para copiar SQL individual.').pack(side='left')
+        else:
+            self.button(bar,'Clique para copiar o comando',lambda:self.copiar(txt)); self.button(bar,'Exportar SQL',lambda:self.exportar(txt))
+        return txt
     def show(self,txt,s):
         txt.configure(state='normal'); txt.delete('1.0','end'); txt.insert('1.0',s)
         for m in re.finditer(r"'(?:''|[^'])*'|\b(?:SELECT|FROM|WHERE|CREATE|TABLE|DATABASE|INSERT|INTO|VALUES|UPDATE|SET|ALTER|ADD|JOIN|INNER|LEFT|ON|PRIMARY|KEY|FOREIGN|REFERENCES|NOT|NULL|ORDER|BY|LIMIT|SHOW|DESCRIBE|COMMIT|ROLLBACK|DELETE|AND|AS|GROUP|COUNT|UNIQUE)\b",s,re.I): txt.tag_add('str' if m.group().startswith("'") else 'kw',f'1.0+{m.start()}c',f'1.0+{m.end()}c')
         txt.configure(state='disabled')
     def copiar(self,txt):
+        if getattr(txt,'report_only',False):
+            messagebox.showinfo('Relatório','Este painel contém diagnóstico, não SQL executável. Use o plano de manutenção para copiar um comando individual.'); return
         s=txt.get('1.0','end-1c');
         if not s.strip(): return
-        if re.search(r'\b(?:DELETE|UPDATE|DROP|ALTER|INSERT|CREATE|GRANT|REVOKE|COMMIT)\b',s,re.I) and not messagebox.askyesno('Revisão','O SQL pode alterar dados ou estruturas. Revise antes de executar. Copiar?'): return
+        if re.search(r'\b(?:DELETE|UPDATE|DROP|ALTER|INSERT|CREATE|GRANT|REVOKE|COMMIT|TRUNCATE|RENAME|CALL|ANALYZE)\b',s,re.I) and not messagebox.askyesno('Revisão','O SQL pode alterar dados ou estruturas. Revise antes de executar. Copiar?'): return
         self.root.clipboard_clear(); self.root.clipboard_append(s); self.root.update_idletasks(); self.status.set('Comando copiado com sucesso!')
     def exportar(self,txt):
+        if getattr(txt,'report_only',False):
+            messagebox.showinfo('Relatório','Este painel não pode ser exportado como SQL. Use o plano de manutenção.'); return
         s=txt.get('1.0','end-1c'); p=filedialog.asksaveasfilename(defaultextension='.sql',filetypes=[('SQL','*.sql')]);
         if p: self.guard(lambda:Path(p).write_text(s+'\n',encoding='utf8')); self.status.set('Confira o arquivo exportado antes de executar.')
     def catalogo(self):
@@ -169,7 +183,23 @@ class App:
         self.pairs.append((c,v));self.dlist.insert('end',c+' = '+v)
     def make_dml(self,update):
         if not self.pairs:raise ValueError('Adicione valores.')
+        if update:
+            proteger_update(self.model,self.banco.get(),self.tabela.get(),self.pairs)
+            if self.uc.get() not in self.model['tabelas'][self.tabela.get()]['campos']: raise ValueError('Campo WHERE inexistente.')
         a=alvo(self.banco.get(),self.tabela.get()); s='UPDATE '+a+'\nSET '+', '.join(c+' = '+v for c,v in self.pairs)+'\nWHERE '+q(self.uc.get())+' = '+literal(self.uv.get(),self.ut.get()) if update else 'INSERT INTO '+a+' ('+', '.join(c for c,v in self.pairs)+')\nVALUES ('+', '.join(v for c,v in self.pairs)+')'; self.show(self.dmlout,s+';')
+    def maintenance_page(self):
+        p=self.page('Manutenção de IDs')
+        ttk.Label(p,text='Manutenção excepcional de PK — modo de consulta offline',font=('Segoe UI',13,'bold')).pack(anchor='w')
+        ttk.Label(p,text='Selecione banco, tabela e campo PK no topo. Gere as consultas de diagnóstico.\nPara consultar o servidor e executar casos simples, use administracao_ids.py no terminal.\nALTER TABLE permanece uma etapa manual, com backup e manutenção exclusiva.',justify='left',wraplength=850).pack(anchor='w',pady=8)
+        f=ttk.Frame(p); f.pack(fill='x'); self.oldid=self.field(f,'ID atual','7'); self.newid=self.field(f,'Novo ID','4')
+        f=ttk.Frame(p); f.pack(fill='x'); self.button(f,'Gerar diagnóstico',lambda:self.guard(self.maintenance_preview))
+        self.maintout=self.output(p)
+        for v in (self.banco,self.tabela,self.campo,self.oldid,self.newid): v.trace_add('write',lambda *_:self.show(self.maintout,''))
+    def maintenance_preview(self):
+        b,t,c=self.banco.get(),self.tabela.get(),self.campo.get()
+        pk=pk_importada(self.model,b,t)
+        if pk is not None and pk!=[c]: raise ValueError('Selecione a chave primária simples da tabela.')
+        self.show(self.maintout,preflight(b,t,c,self.oldid.get(),self.newid.get()))
     def estudos(self):
         p=self.page('Estudos'); inner=ttk.Notebook(p);inner.pack(fill='both',expand=True);g=ttk.Frame(inner,padding=12);inner.add(g,text='Glossário'); text=tk.Text(g,wrap='word',font=('Segoe UI',11));text.pack(fill='both',expand=True);text.insert('end','\n\n'.join(k+' — '+v for k,v in [('PK','Identifica unicamente cada linha.'),('FK','Referencia uma chave de outra tabela ou da própria tabela.'),('UNIQUE','Impede duplicação de valores não nulos.'),('CHECK','Valida uma condição no banco.'),('DDL','Define estruturas: CREATE, ALTER, DROP.'),('DML','Manipula dados: INSERT, UPDATE, DELETE.'),('ACID','Atomicidade, consistência, isolamento e durabilidade.'),('COMMIT','Confirma alterações pendentes.'),('ROLLBACK','Desfaz alterações transacionais pendentes; não desfaz DDL com commit implícito.'),('JOIN','Combina linhas segundo uma condição.'),('Menor privilégio','Conceder somente as permissões necessárias.') ]));text.configure(state='disabled'); e=ttk.Frame(inner,padding=12);inner.add(e,text='Laboratório');
         self.labchecks=[]
